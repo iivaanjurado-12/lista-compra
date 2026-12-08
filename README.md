@@ -6,7 +6,8 @@ App web para apuntar la compra desde el móvil, con los 4.425 productos de Merca
 ## Estructura
 
 - `index.html`: la app entera (HTML + CSS + JS, sin dependencias).
-- `catalog.json`: catálogo de productos (descargado de tienda.mercadona.es el 04/12/2026).
+- `catalog.json`: catálogo de productos y fecha de la última actualización.
+- `scripts/update_catalog.py`: actualiza catálogo, precios y fotos.
 - `img/s0.webp … s44.webp`: fotos de los productos agrupadas en hojas de 100.
 - `api/lists.js`: función de Vercel que guarda las listas en Upstash Redis.
 - `manifest.webmanifest`, `icon-*.png`: para instalarla en la pantalla de inicio.
@@ -18,6 +19,12 @@ App web para apuntar la compra desde el móvil, con los 4.425 productos de Merca
    No hace falta build ni ningún comando: pulsa **Deploy**.
 3. En el proyecto: **Storage → Create Database → Upstash (Redis)**, plan gratuito, y
    conéctala al proyecto. Esto añade solas las variables `KV_REST_API_URL` y `KV_REST_API_TOKEN`.
+   Si en Storage no aparece Upstash: entra en https://vercel.com/marketplace/upstash e instala
+   «Upstash for Redis» desde ahí, **o** créala fuera de Vercel (siguiente punto).
+   **Alternativa manual:** cuenta gratis en https://console.upstash.com → *Create Database*
+   (Redis, región Europa) → en la base de datos, apartado **REST API**, copia la URL y el token.
+   En Vercel: **Settings → Environment Variables** y añade
+   `UPSTASH_REDIS_REST_URL` = la URL (empieza por https://) y `UPSTASH_REDIS_REST_TOKEN` = el token.
 4. **Deployments → ⋯ → Redeploy** para que la función lea esas variables.
 5. Abre la URL en el móvil. En Safari: Compartir → *Añadir a pantalla de inicio*;
    en Chrome: ⋮ → *Instalar aplicación*.
@@ -25,14 +32,30 @@ App web para apuntar la compra desde el móvil, con los 4.425 productos de Merca
 6. (Alternativa sin GitHub) Con Node instalado, dentro de esta carpeta:
    `npx vercel` (primer despliegue) y `npx vercel --prod` (producción). Luego los pasos 3 y 4.
 
-## Sincronizar dispositivos
+## Mismas listas en todos tus dispositivos con un PIN (recomendado)
+
+En Vercel → tu proyecto → Settings → Environments → Production → Environment Variables,
+añade `APP_PIN` con una clave que solo sepa tu casa (mejor una palabra o 6+ caracteres),
+y haz Redeploy. Cada móvil u ordenador pedirá ese PIN la primera vez y después todos verán
+y editarán las mismas listas. Tras 20 intentos fallidos se bloquea 15 minutos.
+
+## Sincronizar dispositivos sin PIN (con enlace)
 
 La primera vez se crea un código de casa y la dirección queda como `…/?casa=CODIGO`.
 Menú **⋯ → Usar en otro móvil u ordenador → Copiar enlace** y ábrelo en el otro dispositivo
 (o pega allí el enlace en «Usar esas listas»). Quien tenga el enlace ve y edita las mismas listas,
 así que compártelo solo con tu casa. Los cambios llegan a los demás en unos 4 segundos.
 
-## Actualizar el catálogo
+## Actualizar el catálogo y los precios
 
-Los precios cambian; para refrescar `catalog.json` y las fotos hay que volver a descargar
-la API pública de tienda.mercadona.es y regenerar las hojas de `img/`.
+```
+pip install pillow
+python3 scripts/update_catalog.py
+```
+
+Vuelve a descargar productos, precios y fotos de tienda.mercadona.es y reescribe
+`catalog.json` e `img/`. **No toca las listas de los usuarios** (están en Upstash y se
+guardan por id de producto). Los productos que Mercadona deja de vender se conservan
+marcados como «Ya no está a la venta», con su nombre y foto, y no salen en la búsqueda
+ni cuentan en el total. Si la descarga sale incompleta (menos de 1.000 productos) el
+script se detiene sin cambiar nada. Después, sube los cambios y Vercel despliega solo.

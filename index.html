@@ -74,6 +74,7 @@ main{max-width:760px;margin:0 auto;padding:4px max(env(safe-area-inset-right),12
 .bt{display:flex;align-items:center;justify-content:space-between;gap:6px 10px;flex-wrap:wrap;margin-top:4px}.bt .mt{margin-top:0;flex:1 1 120px}
 .mt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:4px;font-size:13px;color:var(--mute)}
 .mt span{white-space:nowrap}
+.shop.gone{background:var(--redSoft);color:var(--red)}
 .shop{background:var(--shop);color:var(--shopInk);font-weight:700;font-size:12px;border-radius:7px;padding:1px 7px}
 .shop.hand{background:var(--soft);color:var(--mute)}
 .pr{color:var(--ink);font-weight:600}.add{margin-left:auto}.it.free{align-items:center}
@@ -162,7 +163,8 @@ body.searching .toast{bottom:calc(20px + env(safe-area-inset-bottom))}
 <script>
 {
 const SHOP='Mercadona';
-const CATS=["Aceite, especias y salsas","Agua y refrescos","Aperitivos","Arroz, legumbres y pasta","Azúcar, caramelos y chocolate","Bebé","Bodega","Cacao, café e infusiones","Carne","Cereales y galletas","Charcutería y quesos","Congelados","Conservas, caldos y cremas","Cuidado del cabello","Cuidado facial y corporal","Fitoterapia y parafarmacia","Fruta y verdura","Huevos, leche y mantequilla","Limpieza y hogar","Maquillaje","Marisco y pescado","Mascotas","Panadería y pastelería","Pizzas y platos preparados","Postres y yogures","Zumos"];
+let CAT_DATE="2026-12-04";
+let CATS=["Aceite, especias y salsas","Agua y refrescos","Aperitivos","Arroz, legumbres y pasta","Azúcar, caramelos y chocolate","Bebé","Bodega","Cacao, café e infusiones","Carne","Cereales y galletas","Charcutería y quesos","Congelados","Conservas, caldos y cremas","Cuidado del cabello","Cuidado facial y corporal","Fitoterapia y parafarmacia","Fruta y verdura","Huevos, leche y mantequilla","Limpieza y hogar","Maquillaje","Marisco y pescado","Mascotas","Panadería y pastelería","Pizzas y platos preparados","Postres y yogures","Zumos"];
 const TRASH='<svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -188,7 +190,7 @@ function ph(k,q){
  const s=Math.floor(i/100),c=i%10,r=Math.floor(i%100/10);
  return `<span class="pw"><span class="ph" style="background-image:url(img/s${s}.webp);background-position:${(c/9*100).toFixed(3)}% ${(r/9*100).toFixed(3)}%" aria-hidden="true"></span>${badge}</span>`;
 }
-const metaHTML=(p,shop)=>`<div class="mt"><span class="shop">${esc(shop||SHOP)}</span>${p[2]||p[3]?`<span>${esc([p[2],String(p[3]).replace('.',',')].filter(Boolean).join(' '))}</span>`:''}${p[4]?`<span class="pr">${esc(eur(p[4]))}</span>`:''}</div>`;
+const metaHTML=(p,shop)=>`<div class="mt"><span class="shop">${esc(shop||SHOP)}</span>${p[6]?'<span class="shop gone">Ya no está a la venta</span>':''}${p[2]||p[3]?`<span>${esc([p[2],String(p[3]).replace('.',',')].filter(Boolean).join(' '))}</span>`:''}${p[4]?`<span class="pr">${esc(eur(p[4]))}</span>`:''}</div>`;
 
 /* ---------- guardar ---------- */
 function persist(id){
@@ -204,7 +206,7 @@ async function flush(id,job){
   if(lists[id]){const {name,created,items}=lists[id];await db.save(id,{name,created,items})}
   else await db.save(id,null);
   if(lists[id])delete lists[id]._l;
- }catch(e){warn('No se pudo guardar en la nube; los cambios siguen en este móvil.')}
+ }catch(e){warn('No se pudo guardar en la nube: '+e.message);if(lists[id])lists[id]._l=true}
  job.busy=false;
  if(job.dirty)flush(id,job);else pend.delete(id);
 }
@@ -226,7 +228,7 @@ function setQ(k,q,how){
   if(prev)toast(`Quitado: ${short(nameOf(k,prev))}`,()=>{l.items[k]=prev;persist(cur);render()});
  }else{
   if(!prev&&BY.has(k)){hist[k]=(hist[k]||0)+1;ls.set('lc.hist',hist)}
-  l.items[k]={...(prev||{t:Date.now(),d:false,s:SHOP}),q};
+  l.items[k]={...(prev||{t:Date.now(),d:false,s:SHOP,...(BY.has(k)?{n:P[BY.get(k)][1]}:{})}),q};
   if(how==='add')toast(`${short(nameOf(k,prev))}`,prev?null:()=>setQ(k,0,'quiet'),q);
  }
  persist(cur);render();
@@ -253,9 +255,9 @@ function render(){
  if(!ent.length)h=`<div class="empty"><svg viewBox="0 0 150 130" aria-hidden="true"><ellipse cx="75" cy="118" rx="52" ry="7" fill="#17211b" opacity=".07"/><circle cx="104" cy="34" r="14" fill="#e5533f"/><path d="M104 20c2-6 7-8 11-7-1 5-5 8-11 7z" fill="#1f8a5b"/><path d="M50 38c2-12 14-18 22-14-6 4-9 10-8 18z" fill="#5fb37f"/><path d="M28 52h94l-11 58a7 7 0 0 1-7 6H46a7 7 0 0 1-7-6z" fill="#1f8a5b"/><path d="M28 52h94l-2 11H30z" fill="#17704a"/><path d="M47 52c0-20 12-32 28-32s28 12 28 32" fill="none" stroke="#17704a" stroke-width="6" stroke-linecap="round"/><g fill="#fff" opacity=".9"><circle cx="58" cy="82" r="5"/><circle cx="92" cy="82" r="5"/></g></svg><b>Tu lista está vacía</b>Escribe arriba lo que necesitas: «leche», «tomate», «papel»…</div>`;
  else if(!todo.length)h=`<div class="empty"><b>¡Todo en el carro!</b>Ya lo tienes todo.</div>`;
  if(got.length)h+=`<details class="cart" ${got.length<6?'open':''}><summary><span>En el carro (${got.length})</span><span>▾</span></summary>${got.map(([k,it])=>row(k,it)).join('')}</details>`;
- h+=`<p class="note">Productos y fotos de ${SHOP} (tienda.mercadona.es) · precios orientativos del 04/12/2026</p>`;
+ h+=`<p class="note">Productos y fotos de ${SHOP} (tienda.mercadona.es) · precios orientativos del ${CAT_DATE.split('-').reverse().join('/')}</p>`;
  $('lst').innerHTML=h;
- const units=todo.reduce((s,[,i])=>s+i.q,0),tot=ent.reduce((s,[k,i])=>s+(BY.has(k)?P[BY.get(k)][4]*i.q:0),0);
+ const units=todo.reduce((s,[,i])=>s+i.q,0),tot=ent.reduce((s,[k,i])=>s+(BY.has(k)&&!P[BY.get(k)][6]?P[BY.get(k)][4]*i.q:0),0);
  $('sum').innerHTML=ent.length?`<b>${esc(eur(tot))}</b><br>aprox. · ${units} uds por coger`:'Nada apuntado todavía';
  $('sub').textContent=ent.length?`${todo.length} ${todo.length===1?'producto':'productos'} por coger · ${SHOP}`:`Vacía · ${SHOP}`;
 }
@@ -273,6 +275,7 @@ function search(q){
  const re=new RegExp('\\b'+t[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
  const out=[];
  for(let i=0;i<P.length;i++){
+  if(P[i][6])continue;
   const s=IDX[i];if(!t.every(w=>s.includes(w)))continue;
   const n=s.slice(0,s.indexOf('|'));
   out.push([(hist[P[i][0]]||0)*4+(n.startsWith(t[0])?6:0)+(re.test(n)?3:0)-n.length/40,i]);
@@ -288,7 +291,7 @@ function renderRes(){
   if(!rs.length)h+=`<p class="hint">No hay productos de ${SHOP} con «${esc(q)}». Prueba otra palabra o apúntalo a mano.</p>`;
   else h+=`<div class="grp"><i></i>${SHOP}<span>· ${rs.length===50?'50+':rs.length} resultados</span></div>`;
  }else{
-  rs=Object.entries(hist).filter(([k])=>BY.has(k)).sort((a,b)=>b[1]-a[1]).slice(0,40).map(([k])=>BY.get(k));
+  rs=Object.entries(hist).filter(([k])=>BY.has(k)&&!P[BY.get(k)][6]).sort((a,b)=>b[1]-a[1]).slice(0,40).map(([k])=>BY.get(k));
   h+=rs.length?'<div class="grp"><i></i>Lo que sueles comprar</div>':'<p class="hint">Escribe un producto: «leche», «pan», «yogur griego»… Toca <b>Añadir</b> y el número rojo de la foto te dice cuántos llevas. Con la papelera lo quitas.</p>';
  }
  const ws=norm(q).split(/\s+/).filter(x=>x.length>1);
@@ -315,7 +318,7 @@ function askName(title,val,ok){
 function listMenu(){
  const l=L();if(!l)return;const nd=Object.values(l.items).filter(i=>i.d).length,na=Object.keys(l.items).length;
  sheet(`<h2>${esc(l.name)}</h2><div class="acts">
-  <button data-m="sync">${mode==='api'?'Usar en otro móvil u ordenador':'Dónde se guardan mis listas'}</button>
+  <button data-m="sync">${mode==='api'&&!API.pinMode?'Usar en otro móvil u ordenador':'Dónde se guardan mis listas'}</button>
   <button data-m="ren">Renombrar</button>
   <button data-m="dup">Duplicar lista</button>
   <button data-m="unc" ${nd?'':'disabled'}>Desmarcar todo</button>
@@ -337,6 +340,12 @@ function listMenu(){
  });
 }
 function syncSheet(){
+ if(mode==='api'&&(API.pinMode||/PIN/.test(lastErr))){
+  if(!API.pinMode){askPin('');return}
+  sheet(`<h2>Tus listas</h2><p>Se guardan en la nube con tu PIN. En cualquier otro móvil u ordenador abre <b>${esc(location.host)}</b> y escribe el mismo PIN.</p><div class="acts"><button class="pri" data-c>Entendido</button><button data-out class="bad">Cerrar sesión en este dispositivo</button></div>`,b=>{
+   b.querySelector('[data-c]').onclick=closeSheet;
+   b.querySelector('[data-out]').onclick=()=>{ls.set('lc.pin','');ls.set('lc.lists',{});location.reload()}});
+  return}
  if(mode!=='api'){sheet(`<h2>Tus listas</h2><p>${mode==='db'?'Se guardan en la nube con tu cuenta de Claude: entra desde cualquier móvil u ordenador con la misma cuenta y las verás.':'Ahora mismo se guardan solo en este navegador.'}</p><div class="acts"><button class="pri" data-c>Entendido</button></div>`,b=>b.querySelector('[data-c]').onclick=closeSheet);return}
  sheet(`<h2>Usar en otro móvil u ordenador</h2><p>Abre este enlace en el otro dispositivo (o guárdalo en favoritos). Quien lo tenga verá y podrá editar estas listas.</p>
   <input readonly value="${esc(syncLink())}" aria-label="Enlace de sincronización">
@@ -392,8 +401,8 @@ addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(lists[h]&&h
 /* ---------- arranque ---------- */
 {const h=location.hash.slice(1);if(h&&lists[h])cur=h}
 render();
-fetch('catalog.json').then(r=>r.json()).then(a=>{
- P=a;P.forEach((p,i)=>{BY.set(p[0],i);IDX.push(norm(p[1])+'|'+norm(p[2]+' '+p[3]+' '+CATS[p[5]]))});
+fetch('catalog.json',{cache:'no-cache'}).then(r=>r.json()).then(a=>{
+ if(Array.isArray(a))P=a;else{P=a.products;CATS=a.cats||CATS;CAT_DATE=a.date||CAT_DATE}P.forEach((p,i)=>{BY.set(p[0],i);IDX.push(norm(p[1])+'|'+norm(p[2]+' '+p[3]+' '+CATS[p[5]]))});
  $('q').placeholder=`Añadir producto de ${SHOP}…`;render();
 }).catch(()=>{$('q').placeholder='Añadir (sin catálogo)…';warn('No se pudo cargar el catálogo de productos.')});
 
@@ -404,7 +413,7 @@ function snapMap(snap){
 }
 function applyRemote(remote){
  for(const id of Object.keys(lists)){if(!remote[id]&&!pend.has(id)&&!lists[id]._l)delete lists[id]}
- for(const [id,v] of Object.entries(remote)){if(!pend.has(id))lists[id]={name:v.name,created:v.created,items:v.items||{}}}
+ for(const [id,v] of Object.entries(remote)){if(!pend.has(id)&&!lists[id]?._l)lists[id]={name:v.name,created:v.created,items:v.items||{}}}
  for(const id of Object.keys(lists))if(lists[id]._l)persist(id);
  ls.set('lc.lists',lists);
 }
@@ -415,13 +424,39 @@ function boot(){
 /* Dos formas de guardar en la nube:
    - dentro de claude.ai: la base de datos de la página (ligada a tu cuenta);
    - en Vercel: /api/lists + un código de casa que viaja en el enlace (?casa=...). */
-const API={code:null,
+const API={code:null,pin:ls.get('lc.pin',''),pinMode:false,
  url(){return '/api/lists?c='+encodeURIComponent(this.code)},
- async load(){const r=await fetch(this.url(),{cache:'no-store'});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('Error '+r.status));return j.lists||{}},
- async save(id,list){const r=await fetch(this.url(),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,list})});if(!r.ok)throw new Error('Error '+r.status)}};
+ async req(opt={}){let r;try{r=await fetch(this.url(),{cache:'no-store',...opt,headers:{...(opt.headers||{}),'X-Pin':encodeURIComponent(this.pin||'')}})}catch{const e=new Error('Sin conexión a internet: se guarda en este móvil y se subirá al volver.');e.net=1;throw e}
+  const j=await r.json().catch(()=>null);
+  if(r.status===401&&j&&j.pin){const e=new Error(j.error);e.pin=1;throw e}
+  if(!r.ok||!j)throw new Error(r.status===404?'No se encuentra el servidor de la app (/api/lists). Revisa que la carpeta «api» se subió a Vercel.':(j&&j.error)||('El servidor respondió con error '+r.status));
+  return j},
+ async load(){const j=await this.req();this.pinMode=!!j.pin;if(this.pinMode&&location.search)history.replaceState(null,'',location.pathname+location.hash);return j.lists||{}},
+ async save(id,list){await this.req({method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,list})})}};
 const codeOk=c=>/^[a-z0-9]{8,40}$/.test(c||'');
 function syncLink(){return location.origin+location.pathname+'?casa='+API.code}
-async function pull(){if(mode!=='api'||pend.size||document.hidden)return;try{const m=await API.load();if(!pend.size){applyRemote(m);render()}warn('')}catch(e){warn('Sin conexión: los cambios se guardan en este móvil y se subirán al volver.')}}
+let lastErr='';
+let pinAsked=false;
+function syncErr(e){lastErr=e?e.message:'';
+ if(e&&e.pin){warn('Escribe el PIN para ver tus listas en la nube (menú ⋯).');if(!pinAsked){pinAsked=true;askPin(API.pin?e.message:'')}return}
+ warn(e?'No se guarda en la nube: '+e.message:'')}
+function askPin(msg){
+ sheet(`<h2>PIN de tus listas</h2><p>Escribe el PIN que pusiste en Vercel. Solo hay que hacerlo una vez en cada móvil u ordenador.</p>
+  <form><input type="password" autocomplete="current-password" aria-label="PIN" placeholder="PIN">
+  <p data-e style="color:var(--red);margin:8px 0 0">${esc(msg||'')}</p>
+  <div class="acts"><button class="pri">Entrar</button><button type="button" data-c>Ahora no</button></div></form>`,b=>{
+  b.querySelector('[data-c]').onclick=closeSheet;
+  b.querySelector('form').onsubmit=async e=>{e.preventDefault();const v=b.querySelector('input').value.trim();if(!v)return;
+   const old=API.pin;API.pin=v;
+   try{const m=await API.load();ls.set('lc.pin',v);
+    for(const id of Object.keys(lists)){                         // lo apuntado en este dispositivo se suma a lo compartido
+     if(m[id])continue;
+     if(!Object.keys(lists[id].items).length&&Object.keys(m).length){delete lists[id];pend.delete(id)}else lists[id]._l=true}
+    applyRemote(m);syncErr(null);closeSheet();if(!lists[cur])cur=order()[0];render();toast('Listas sincronizadas')}
+   catch(err){API.pin=old;b.querySelector('[data-e]').textContent=err.message}};
+ });
+}
+async function pull(){if(mode!=='api'||pend.size||document.hidden)return;try{const m=await API.load();if(!pend.size){applyRemote(m);render()}syncErr(null);for(const id of Object.keys(lists))if(lists[id]._l)persist(id)}catch(e){syncErr(e)}}
 async function joinCode(c){API.code=c;ls.set('lc.casa',c);history.replaceState(null,'','?casa='+c);lists={};ready=false;await pull();boot();render();toast('Listas sincronizadas')}
 (async()=>{
  if(window.claude?.use){
@@ -439,10 +474,10 @@ async function joinCode(c){API.code=c;ls.set('lc.casa',c);history.replaceState(n
  const saved=ls.get('lc.casa',null);
  API.code=codeOk(qc)?qc:(codeOk(saved)?saved:Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>'abcdefghijkmnpqrstuvwxyz23456789'[b%32]).join(''));
  if(API.code!==saved&&saved&&codeOk(qc))lists={};          // enlace de otra casa: usar sus listas
- ls.set('lc.casa',API.code);history.replaceState(null,'','?casa='+API.code+location.hash);
+ ls.set('lc.casa',API.code);if(!API.pin)history.replaceState(null,'','?casa='+API.code+location.hash);
  mode='api';db=API;
- try{const m=await API.load();applyRemote(m);warn('')}
- catch(e){warn(/conectar|Upstash/.test(e.message)?e.message:'Sin conexión: las listas se guardan en este móvil y se subirán al volver.')}
+ try{const m=await API.load();applyRemote(m);syncErr(null)}
+ catch(e){syncErr(e)}
  boot();render();
  setInterval(pull,4000);
  document.addEventListener('visibilitychange',pull);addEventListener('focus',pull);
