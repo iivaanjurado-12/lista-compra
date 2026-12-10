@@ -1,6 +1,8 @@
 {
   "headers": [
     { "source": "/img/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=2592000, immutable" }] },
-    { "source": "/catalog.json", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] }
+    { "source": "/catalog.json", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+    { "source": "/", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+    { "source": "/index.html", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
   ]
 }

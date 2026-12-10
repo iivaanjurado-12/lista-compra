@@ -53,9 +53,22 @@ pip install pillow
 python3 scripts/update_catalog.py
 ```
 
-Vuelve a descargar productos, precios y fotos de tienda.mercadona.es y reescribe
+Descarga productos, precios y fotos de varios almacenes de tienda.mercadona.es
+(por defecto `mad1,bcn1,vlc1,svq1,alc1`; se cambia con la variable `MERCADONA_WH`),
+los junta y reescribe
 `catalog.json` e `img/`. **No toca las listas de los usuarios** (están en Upstash y se
 guardan por id de producto). Los productos que Mercadona deja de vender se conservan
 marcados como «Ya no está a la venta», con su nombre y foto, y no salen en la búsqueda
 ni cuentan en el total. Si la descarga sale incompleta (menos de 1.000 productos) el
 script se detiene sin cambiar nada. Después, sube los cambios y Vercel despliega solo.
+Cada producto conserva su posición en las hojas de fotos (los nuevos van al final) y
+`catalog.json` lleva `imgv`, una huella de las fotos: si cambian, los navegadores
+descargan las hojas nuevas aunque tuvieran las antiguas guardadas.
+
+## Cómo se guardan los cambios de varios dispositivos
+
+Cada producto de una lista lleva la hora de su último cambio (`u`) y lo que se quita se
+recuerda 30 días (`del`). Al guardar, el servidor une la lista recibida con la guardada
+producto a producto, así que si dos personas apuntan cosas a la vez no se pierde nada.
+Las listas guardadas antes de este cambio se leen y se actualizan sin problema.
+

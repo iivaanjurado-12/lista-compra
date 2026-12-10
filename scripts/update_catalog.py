@@ -8,7 +8,7 @@ No toca las listas de los usuarios (están en Upstash/Redis y se guardan por id 
 Los productos que Mercadona ya no vende se conservan marcados como retirados, con su
 nombre y foto, para que las listas que los contienen se sigan viendo bien.
 """
-import io, json, os, sys, time, urllib.request
+import hashlib, io, json, os, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 
@@ -17,6 +17,9 @@ API = "https://tienda.mercadona.es/api/categories/"
 IMG = "https://prod-mercadona.imgix.net/images/{}?fit=crop&h=80&w=80&fm=webp&q=70"
 S, COLS, PER = 80, 10, 100           # tamaño de foto, columnas por hoja, fotos por hoja
 UA = {"User-Agent": "Mozilla/5.0 (lista-compra catalog update)"}
+# Cada almacén vende cosas algo distintas: se juntan varios para no dejarse productos.
+# El primero manda cuando un producto aparece en varios (precio, nombre, foto).
+WAREHOUSES = os.environ.get("MERCADONA_WH", "mad1,bcn1,vlc1,svq1,alc1").split(",")
 
 
 def get(url, raw=False):
@@ -59,29 +62,32 @@ def main():
     legacy_cats = ["Aceite, especias y salsas","Agua y refrescos","Aperitivos","Arroz, legumbres y pasta","Azúcar, caramelos y chocolate","Bebé","Bodega","Cacao, café e infusiones","Carne","Cereales y galletas","Charcutería y quesos","Congelados","Conservas, caldos y cremas","Cuidado del cabello","Cuidado facial y corporal","Fitoterapia y parafarmacia","Fruta y verdura","Huevos, leche y mantequilla","Limpieza y hogar","Maquillaje","Marisco y pescado","Mascotas","Panadería y pastelería","Pizzas y platos preparados","Postres y yogures","Zumos"]
     old_cats = old_cats or legacy_cats
 
-    # 1) Descargar el catálogo actual
-    top = get(API + "?lang=es&wh=mad1")["results"]
+    # 1) Descargar el catálogo actual de cada almacén
     cats, prods, thumbs = [], {}, {}
-    for c in top:
-        cats.append(c["name"])
-        for sub in c["categories"]:
-            d = get(f"{API}{sub['id']}/?lang=es&wh=mad1")
-            for sc in d.get("categories", []):
-                for p in sc.get("products", []):
-                    if p["id"] in prods:
-                        continue
-                    pi = p["price_instructions"]
-                    fmt = ""
-                    if pi.get("unit_size"):
-                        us = pi["unit_size"]
-                        us = int(us) if us == int(us) else us
-                        fmt = f"{us} {pi.get('size_format') or ''}".strip()
-                    price = float(pi["unit_price"]) if pi.get("unit_price") else 0
-                    prods[p["id"]] = [p["id"], p["display_name"].strip(), (p.get("packaging") or "").strip(),
-                                      fmt, price, len(cats) - 1]
-                    thumbs[p["id"]] = p["thumbnail"].split("/images/")[1].split("?")[0]
-            time.sleep(0.15)
-        print(f"  {c['name']}: {len(prods)}", file=sys.stderr)
+    for wh in WAREHOUSES:
+        before = len(prods)
+        for c in get(f"{API}?lang=es&wh={wh}")["results"]:
+            if c["name"] not in cats:
+                cats.append(c["name"])
+            ci = cats.index(c["name"])
+            for sub in c["categories"]:
+                d = get(f"{API}{sub['id']}/?lang=es&wh={wh}")
+                for sc in d.get("categories", []):
+                    for p in sc.get("products", []):
+                        if p["id"] in prods:
+                            continue
+                        pi = p["price_instructions"]
+                        fmt = ""
+                        if pi.get("unit_size"):
+                            us = pi["unit_size"]
+                            us = int(us) if us == int(us) else us
+                            fmt = f"{us} {pi.get('size_format') or ''}".strip()
+                        price = float(pi["unit_price"]) if pi.get("unit_price") else 0
+                        prods[p["id"]] = [p["id"], p["display_name"].strip(), (p.get("packaging") or "").strip(),
+                                          fmt, price, ci]
+                        thumbs[p["id"]] = p["thumbnail"].split("/images/")[1].split("?")[0]
+                time.sleep(0.1)
+        print(f"  almacén {wh}: +{len(prods) - before} (total {len(prods)})", file=sys.stderr)
     if len(prods) < 1000:
         sys.exit(f"Solo se descargaron {len(prods)} productos: parece un fallo, no se cambia nada.")
 
@@ -95,7 +101,9 @@ def main():
         if cname not in cats:
             cats.append(cname)
         gone.append([p[0], p[1], p[2], p[3], p[4], cats.index(cname), 1])
-    rows = list(prods.values()) + gone
+    gone_ids = {p[0]: p for p in gone}
+    rows = [prods[p[0]] if p[0] in prods else gone_ids[p[0]] for p in old]   # cada producto conserva su sitio
+    rows += [p for pid, p in prods.items() if pid not in old_index]          # los nuevos, al final
 
     # 3) Fotos: las nuevas se descargan; las de retirados salen de las hojas antiguas
     def fetch(pid):
@@ -132,8 +140,12 @@ def main():
 
     # 4) Escribir catalog.json (un producto por línea)
     with open(os.path.join(ROOT, "catalog.json"), "w", encoding="utf-8") as f:
-        f.write('{"date":%s,\n"cats":%s,\n"products":[\n' % (json.dumps(time.strftime("%Y-%m-%d")),
-                                                          json.dumps(cats, ensure_ascii=False)))
+        h = hashlib.sha1()
+        for s in range(sheets):
+            h.update(open(os.path.join(ROOT, "img", f"s{s}.webp"), "rb").read())
+        # imgv cambia cuando cambian las fotos: obliga al navegador a bajar las hojas nuevas
+        f.write('{"date":%s,"imgv":%s,\n"cats":%s,\n"products":[\n' % (
+            json.dumps(time.strftime("%Y-%m-%d")), json.dumps(h.hexdigest()[:10]), json.dumps(cats, ensure_ascii=False)))
         f.write(",\n".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in rows))
         f.write("\n]}\n")
 

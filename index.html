@@ -163,7 +163,7 @@ body.searching .toast{bottom:calc(20px + env(safe-area-inset-bottom))}
 <script>
 {
 const SHOP='Mercadona';
-let CAT_DATE="2026-12-04";
+let CAT_DATE="2026-12-04",IMGV="";
 let CATS=["Aceite, especias y salsas","Agua y refrescos","Aperitivos","Arroz, legumbres y pasta","Azúcar, caramelos y chocolate","Bebé","Bodega","Cacao, café e infusiones","Carne","Cereales y galletas","Charcutería y quesos","Congelados","Conservas, caldos y cremas","Cuidado del cabello","Cuidado facial y corporal","Fitoterapia y parafarmacia","Fruta y verdura","Huevos, leche y mantequilla","Limpieza y hogar","Maquillaje","Marisco y pescado","Mascotas","Panadería y pastelería","Pizzas y platos preparados","Postres y yogures","Zumos"];
 const TRASH='<svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
 const $=id=>document.getElementById(id);
@@ -188,24 +188,45 @@ function ph(k,q){
  const i=BY.get(k);
  if(i===undefined){const it=lists[cur]?.items[k];return `<span class="pw"><span class="ph tx" aria-hidden="true">${esc((it?.n||'?').trim().charAt(0).toUpperCase())}</span>${badge}</span>`}
  const s=Math.floor(i/100),c=i%10,r=Math.floor(i%100/10);
- return `<span class="pw"><span class="ph" style="background-image:url(img/s${s}.webp);background-position:${(c/9*100).toFixed(3)}% ${(r/9*100).toFixed(3)}%" aria-hidden="true"></span>${badge}</span>`;
+ return `<span class="pw"><span class="ph" style="background-image:url(img/s${s}.webp${IMGV?'?v='+IMGV:''});background-position:${(c/9*100).toFixed(3)}% ${(r/9*100).toFixed(3)}%" aria-hidden="true"></span>${badge}</span>`;
 }
 const metaHTML=(p,shop)=>`<div class="mt"><span class="shop">${esc(shop||SHOP)}</span>${p[6]?'<span class="shop gone">Ya no está a la venta</span>':''}${p[2]||p[3]?`<span>${esc([p[2],String(p[3]).replace('.',',')].filter(Boolean).join(' '))}</span>`:''}${p[4]?`<span class="pr">${esc(eur(p[4]))}</span>`:''}</div>`;
 
 /* ---------- guardar ---------- */
+/* Cada cambio se marca con la hora (u) y lo quitado se apunta en del, comparando con la
+   última versión que llegó del servidor (_b). Así el servidor puede unir los cambios de
+   varios dispositivos producto a producto sin perder nada. */
+const clone=o=>JSON.parse(JSON.stringify(o||{}));
+const sig=i=>{const {u,...r}=i||{};return JSON.stringify(r)};
+function stamp(l){
+ const now=Date.now(),b=l._b||{};l.del=l.del||{};
+ for(const [k,i] of Object.entries(l.items)){if(!b[k]||sig(b[k])!==sig(i)){i.u=now;delete l.del[k]}}
+ for(const k of Object.keys(b))if(!l.items[k])l.del[k]=now;
+ if(l._bn!==undefined&&l._bn!==l.name)l.nu=now;
+ l._b=clone(l.items);l._bn=l.name;
+}
+const fromServer=v=>({name:v.name,nu:v.nu||0,created:v.created,items:v.items||{},del:v.del||{},_b:clone(v.items),_bn:v.name});
+// actualiza la lista en el mismo objeto: así «Deshacer» y otras acciones abiertas siguen funcionando
+function adopt(id,v){const n=fromServer(v),o=lists[id];if(!o){lists[id]=n;return}
+ for(const k of Object.keys(o))delete o[k];Object.assign(o,n)}
 function persist(id){
+ if(lists[id])stamp(lists[id]);
  ls.set('lc.lists',lists);
  if(!db)return;
- const job=pend.get(id)||{busy:false,dirty:false};
+ const job=pend.get(id)||{busy:false,dirty:false,seq:0};
+ job.seq++;
  clearTimeout(job.t);job.t=setTimeout(()=>flush(id,job),350);pend.set(id,job);
 }
 async function flush(id,job){
  if(job.busy){job.dirty=true;return}
- job.busy=true;job.dirty=false;
+ job.busy=true;job.dirty=false;const sent=job.seq;
  try{
-  if(lists[id]){const {name,created,items}=lists[id];await db.save(id,{name,created,items})}
+  let r;
+  if(lists[id]){const {name,nu,created,items,del}=lists[id];r=await db.save(id,{name,nu,created,items,del})}
   else await db.save(id,null);
-  if(lists[id])delete lists[id]._l;
+  if(lists[id]){delete lists[id]._l;
+   // el servidor devuelve la lista ya unida con lo de otros dispositivos
+   if(r&&r.list&&job.seq===sent&&!job.dirty){adopt(id,r.list);ls.set('lc.lists',lists);render()}}
  }catch(e){warn('No se pudo guardar en la nube: '+e.message);if(lists[id])lists[id]._l=true}
  job.busy=false;
  if(job.dirty)flush(id,job);else pend.delete(id);
@@ -402,7 +423,7 @@ addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(lists[h]&&h
 {const h=location.hash.slice(1);if(h&&lists[h])cur=h}
 render();
 fetch('catalog.json',{cache:'no-cache'}).then(r=>r.json()).then(a=>{
- if(Array.isArray(a))P=a;else{P=a.products;CATS=a.cats||CATS;CAT_DATE=a.date||CAT_DATE}P.forEach((p,i)=>{BY.set(p[0],i);IDX.push(norm(p[1])+'|'+norm(p[2]+' '+p[3]+' '+CATS[p[5]]))});
+ if(Array.isArray(a))P=a;else{P=a.products;CATS=a.cats||CATS;CAT_DATE=a.date||CAT_DATE;IMGV=a.imgv||a.date||''}P.forEach((p,i)=>{BY.set(p[0],i);IDX.push(norm(p[1])+'|'+norm(p[2]+' '+p[3]+' '+CATS[p[5]]))});
  $('q').placeholder=`Añadir producto de ${SHOP}…`;render();
 }).catch(()=>{$('q').placeholder='Añadir (sin catálogo)…';warn('No se pudo cargar el catálogo de productos.')});
 
@@ -413,7 +434,7 @@ function snapMap(snap){
 }
 function applyRemote(remote){
  for(const id of Object.keys(lists)){if(!remote[id]&&!pend.has(id)&&!lists[id]._l)delete lists[id]}
- for(const [id,v] of Object.entries(remote)){if(!pend.has(id)&&!lists[id]?._l)lists[id]={name:v.name,created:v.created,items:v.items||{}}}
+ for(const [id,v] of Object.entries(remote)){if(!pend.has(id)&&!lists[id]?._l)adopt(id,v)}
  for(const id of Object.keys(lists))if(lists[id]._l)persist(id);
  ls.set('lc.lists',lists);
 }
@@ -432,7 +453,7 @@ const API={code:null,pin:ls.get('lc.pin',''),pinMode:false,
   if(!r.ok||!j)throw new Error(r.status===404?'No se encuentra el servidor de la app (/api/lists). Revisa que la carpeta «api» se subió a Vercel.':(j&&j.error)||('El servidor respondió con error '+r.status));
   return j},
  async load(){const j=await this.req();this.pinMode=!!j.pin;if(this.pinMode&&location.search)history.replaceState(null,'',location.pathname+location.hash);return j.lists||{}},
- async save(id,list){await this.req({method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,list})})}};
+ async save(id,list){return await this.req({method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,list})})}};
 const codeOk=c=>/^[a-z0-9]{8,40}$/.test(c||'');
 function syncLink(){return location.origin+location.pathname+'?casa='+API.code}
 let lastErr='';
